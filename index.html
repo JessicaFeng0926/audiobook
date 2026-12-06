@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="有声书">
+<title>有声书 PWA</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<style>
+  :root { --bg:#111; --panel:#1a1a1a; --line:#2a2a2a; --fg:#ddd; --dim:#777; --accent:#4da3ff; --ok:#4caf50; --danger:#e5534b; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  :root { --app-h: 100vh; --app-h: 100dvh; --pad-b: 0px; }
+  html, body { height:100%; margin:0; overflow:hidden; }
+  body { background:var(--bg); color:var(--fg); font-family:-apple-system,"PingFang SC","Helvetica Neue",Roboto,Arial,sans-serif; font-size:15px; position:fixed; top:0; left:0; right:0; height:var(--app-h); }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; padding:0; }
+  input { font:inherit; }
+  .hidden { display:none !important; }
+
+  /* layout */
+  .view { position:fixed; top:0; left:0; right:0; height:var(--app-h); display:flex; flex-direction:column; background:var(--bg); }
+  .topbar { display:flex; align-items:center; gap:8px; padding:calc(10px + env(safe-area-inset-top)) 12px 10px; background:var(--panel); border-bottom:1px solid var(--line); min-height:52px; }
+  .topbar h1 { font-size:17px; font-weight:600; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .topbar .back { font-size:22px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; border-radius:50%; }
+  .topbar .back:active { background:#333; }
+  .iconbtn { padding:6px 10px; border:1px solid #444; border-radius:6px; font-size:13px; color:#ccc; white-space:nowrap; }
+  .iconbtn:active { background:#333; }
+  .iconbtn.danger { color:var(--danger); border-color:#633; }
+  .content { flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; }
+  .content.pad-bottom { padding-bottom:calc(80px + var(--pad-b)); }
+  .empty { color:var(--dim); text-align:center; padding:60px 20px; line-height:1.8; }
+  .muted { color:var(--dim); font-size:12px; }
+
+  /* shelf */
+  .addrow { display:flex; gap:8px; padding:12px; border-bottom:1px solid var(--line); }
+  .addrow input { flex:1; min-width:0; background:#222; border:1px solid #333; color:var(--fg); border-radius:8px; padding:10px 12px; }
+  .addrow button { background:var(--accent); color:#fff; border-radius:8px; padding:0 16px; font-weight:600; }
+  .addrow button:disabled { opacity:.5; }
+  .card { display:flex; align-items:center; gap:14px; padding:14px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .card:active { background:#1e1e1e; }
+  .cover { width:48px; height:64px; border-radius:6px; background:linear-gradient(135deg,#355,#4da3ff); display:flex; align-items:center; justify-content:center; font-size:22px; flex-shrink:0; }
+  .card .info { flex:1; min-width:0; }
+  .card .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card .sub { color:var(--dim); font-size:12px; margin-top:4px; }
+  .card .chev { color:#555; font-size:20px; }
+
+  /* book */
+  .bookhead { padding:16px; border-bottom:1px solid var(--line); background:var(--panel); }
+  .bookhead .meta { color:var(--dim); font-size:13px; margin-top:4px; }
+  .bookhead .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .bookhead .actions .primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .progressbar { height:4px; background:#2a2a2a; border-radius:2px; margin-top:10px; overflow:hidden; }
+  .progressbar > div { height:100%; background:var(--accent); width:0; transition:width .2s; }
+  .chapter { display:flex; align-items:center; gap:12px; padding:13px 16px; border-bottom:1px solid var(--line); cursor:pointer; }
+  .chapter:active { background:#1e1e1e; }
+  .chapter .num { color:var(--dim); font-size:12px; width:40px; flex-shrink:0; font-variant-numeric:tabular-nums; }
+  .chapter .name { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chapter.current .name { color:var(--accent); font-weight:600; }
+  .chapter .status { width:32px; height:32px; display:flex; align-items:center; justify-content:center; border-radius:50%; font-size:14px; color:var(--dim); flex-shrink:0; }
+  .chapter .status.done { color:var(--ok); }
+  .chapter .status.busy { color:var(--accent); }
+  .chapter .status:active { background:#333; }
+
+  /* player */
+  #lyrics { flex:1; min-height:0; overflow-y:auto; padding:0 20px; scroll-behavior:smooth; }
+  #lyrics::before, #lyrics::after { content:''; display:block; height:40%; }  /* lets first/last line sit centred */
+  #lyrics p { margin:0; padding:9px 0; text-align:center; cursor:pointer; font-size:18px; line-height:1.5; color:#777; transition:color .25s,font-size .25s; }
+  #lyrics p.active { color:#fff; font-size:22px; font-weight:500; }
+  #lyrics .hint { color:#555; font-size:14px; }
+  .controls { background:var(--panel); border-top:1px solid var(--line); padding:10px 16px calc(14px + env(safe-area-inset-bottom) + var(--pad-b)); flex-shrink:0; }
+  .seekrow { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .seekrow input[type=range] { flex:1; accent-color:var(--accent); height:20px; }
+  .btnrow { display:flex; align-items:center; justify-content:space-between; margin-top:8px; }
+  .btnrow .big { width:60px; height:60px; border-radius:50%; background:#fff; color:#111; font-size:26px; display:flex; align-items:center; justify-content:center; }
+  .btnrow .nav { width:48px; height:48px; font-size:24px; display:flex; align-items:center; justify-content:center; border-radius:50%; }
+  .btnrow .nav:active, .btnrow .side:active { background:#333; }
+  .btnrow .side { font-size:12px; color:#bbb; min-width:64px; text-align:center; padding:8px 4px; border-radius:6px; line-height:1.3; }
+  .btnrow .side.on { color:var(--accent); }
+
+  /* mini player */
+  #mini { position:fixed; left:0; right:0; top:var(--app-h); transform:translateY(-100%); display:flex; align-items:center; gap:12px; padding:10px 14px calc(10px + env(safe-area-inset-bottom) + var(--pad-b)); background:#202020; border-top:1px solid #333; cursor:pointer; z-index:5; }
+  #mini .t { flex:1; min-width:0; }
+  #mini .t div:first-child { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px; }
+  #mini .t div:last-child { color:var(--dim); font-size:12px; margin-top:2px; }
+  #mini button { width:40px; height:40px; font-size:20px; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+  #mini button:active { background:#333; }
+
+  #toast { position:fixed; left:50%; top:calc(var(--app-h) - 100px - var(--pad-b)); transform:translate(-50%,-100%); background:#333; color:#fff; padding:10px 16px; border-radius:8px; font-size:13px; max-width:85vw; z-index:20; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.show { opacity:1; }
+</style>
+</head>
+<body>
+
+<!-- ===== Shelf ===== -->
+<section id="v-shelf" class="view">
+  <div class="topbar"><h1>书架 <span class="muted" style="font-size:12px;font-weight:normal">PWA</span></h1><span class="muted" id="storage-info"></span><button class="iconbtn" id="pad-btn" title="底部被浏览器工具栏遮住时点这里">底部留白</button></div>
+  <div id="signed-warn" class="hidden" style="padding:10px 12px;background:#3a2f12;color:#f0c674;font-size:12px;line-height:1.5;border-bottom:1px solid #5a4a1a">
+    注意：当前地址是带签名的临时链接（约 30 分钟后失效）。请不要收藏或「添加到主屏幕」这个地址，每次都从你的固定入口 URL（annot.aminer.cn/files/…）打开。
+  </div>
+  <div class="addrow">
+    <input id="cat-url" type="url" placeholder="粘贴目录 book.txt 的 URL" autocomplete="off">
+    <button id="add-btn">添加</button>
+  </div>
+  <div class="content pad-bottom" id="shelf-list"></div>
+</section>
+
+<!-- ===== Book ===== -->
+<section id="v-book" class="view hidden">
+  <div class="topbar">
+    <button class="back" data-go="#/">‹</button>
+    <h1 id="book-title"></h1>
+    <button class="iconbtn" id="refresh-btn" title="重新拉取目录">更新目录</button>
+  </div>
+  <div class="content pad-bottom">
+    <div class="bookhead">
+      <div class="meta" id="book-meta"></div>
+      <div class="actions">
+        <button class="iconbtn primary" id="resume-btn">继续播放</button>
+        <button class="iconbtn" id="dl-all-btn">下载整本</button>
+        <button class="iconbtn danger" id="del-dl-btn">删除下载</button>
+        <button class="iconbtn danger" id="del-book-btn">移除本书</button>
+      </div>
+      <div class="progressbar hidden" id="dl-progress"><div></div></div>
+      <div class="muted" id="dl-status" style="margin-top:6px"></div>
+    </div>
+    <div id="chapter-list"></div>
+  </div>
+</section>
+
+<!-- ===== Player ===== -->
+<section id="v-player" class="view hidden">
+  <div class="topbar">
+    <button class="back" id="player-back" title="返回目录">‹</button>
+    <h1 id="player-title"></h1>
+    <button class="iconbtn" id="player-shelf" title="回到书架">书架</button>
+  </div>
+  <div id="lyrics"></div>
+  <div class="controls">
+    <div class="seekrow">
+      <span id="t-cur">0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0">
+      <span id="t-dur">0:00</span>
+    </div>
+    <div class="btnrow">
+      <button class="side" id="mode-btn"></button>
+      <button class="nav" id="prev-btn">⏮</button>
+      <button class="big" id="play-btn">▶</button>
+      <button class="nav" id="next-btn">⏭</button>
+      <button class="side" id="speed-btn">1.0×</button>
+    </div>
+  </div>
+</section>
+
+<!-- mini player (visible on shelf/book views while something is loaded) -->
+<div id="mini" class="hidden">
+  <div class="t"><div id="mini-title"></div><div id="mini-sub"></div></div>
+  <button id="mini-play">▶</button>
+  <button id="mini-next">⏭</button>
+</div>
+
+<div id="toast"></div>
+<audio id="audio" preload="auto"></audio>
+
+<script>
+'use strict';
+/* =========================================================================
+ *  IndexedDB layer
+ *  IndexedDB (small data):
+ *    books : {id, url, title, author, chapters:[{stem, title, mp3, lrc}], addedAt, lastStem, lastTime}
+ *    lrc   : key "bookId/stem" -> text
+ *  Cache API (audio blobs; unlike IndexedDB its space is reclaimed immediately on delete):
+ *    key "bookId/stem" -> synthetic URL https://audiobook-cache.invalid/__ab/<bookId>/<stem>.mp3
+ * ========================================================================= */
+const DB = (() => {
+  let dbp = null;
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('audiobooks', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        const b = d.createObjectStore('books', { keyPath: 'id', autoIncrement: true });
+        b.createIndex('url', 'url', { unique: true });
+        d.createObjectStore('lrc');
+        d.createObjectStore('audio');
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  function tx(store, mode, fn) {
+    return open().then(d => new Promise((res, rej) => {
+      const t = d.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req && req.result);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    }));
+  }
+  const prefixRange = id => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
+  return {
+    getBooks: () => tx('books', 'readonly', s => s.getAll()),
+    getBook: id => tx('books', 'readonly', s => s.get(id)),
+    getBookByUrl: url => tx('books', 'readonly', s => s.index('url').get(url)),
+    putBook: b => tx('books', 'readwrite', s => s.put(b)),
+    deleteBook: id => Promise.all([
+      tx('books', 'readwrite', s => s.delete(id)),
+      tx('lrc', 'readwrite', s => s.delete(prefixRange(id))),
+      tx('audio', 'readwrite', s => s.delete(prefixRange(id))),
+      AUDIO.deleteOfBook(id),
+    ]),
+    getLrc: key => tx('lrc', 'readonly', s => s.get(key)),
+    putLrc: (key, text) => tx('lrc', 'readwrite', s => s.put(text, key)),
+    // legacy (v1 stored audio blobs here); only used by migrateLegacyAudio()
+    legacyAudioEntries: () => tx('audio', 'readonly', s => s.getAll()).then(async vals => {
+      const keys = await tx('audio', 'readonly', s => s.getAllKeys());
+      return keys.map((k, i) => [k, vals[i]]);
+    }),
+    legacyAudioClear: () => tx('audio', 'readwrite', s => s.clear()),
+  };
+})();
+
+const AUDIO = (() => {
+  const NAME = 'ab-audio';
+  // Cache keys must be http(s) URLs. Use a fixed synthetic https origin so it also works when the
+  // page is opened from file:// (location.origin is "null" there) or from any hosting origin.
+  const ORIGIN = 'https://audiobook-cache.invalid';
+  const path = key => `/__ab/${key.split('/').map(encodeURIComponent).join('/')}.mp3`;
+  const toUrl = key => ORIGIN + path(key);
+  const legacyUrl = key => /^https?:$/.test(location.protocol) ? location.origin + path(key) : null;
+  const fromUrl = url => { const m = new URL(url).pathname.match(/^\/__ab\/(.+)\.mp3$/); return m ? m[1].split('/').map(decodeURIComponent).join('/') : null; };
+  const open = () => caches.open(NAME);
+  async function find(key) {
+    const c = await open();
+    let r = await c.match(toUrl(key));
+    if (!r && legacyUrl(key)) r = await c.match(legacyUrl(key));
+    return r;
+  }
+  return {
+    available: typeof caches !== 'undefined',
+    async get(key) { const r = await find(key); return r ? r.blob() : undefined; },
+    async has(key) { return !!(await find(key)); },
+    async put(key, blob) {
+      await (await open()).put(toUrl(key), new Response(blob, { headers: { 'Content-Type': blob.type || 'audio/mpeg', 'Content-Length': String(blob.size) } }));
+    },
+    async delete(key) { const c = await open(); const a = await c.delete(toUrl(key)); const b = legacyUrl(key) ? await c.delete(legacyUrl(key)) : false; return a || b; },
+    async keysOfBook(id) { const ks = await (await open()).keys(); return [...new Set(ks.map(r => fromUrl(r.url)).filter(k => k && k.startsWith(`${id}/`)))]; },
+    async deleteOfBook(id) { for (const k of await this.keysOfBook(id)) await this.delete(k); },
+  };
+})();
+
+async function migrateLegacyAudio() {
+  try {
+    const entries = await DB.legacyAudioEntries();
+    if (!entries.length) return;
+    for (const [k, blob] of entries) if (blob instanceof Blob && !(await AUDIO.has(k))) await AUDIO.put(k, blob);
+    await DB.legacyAudioClear();
+    console.info('migrated', entries.length, 'audio blobs to Cache API');
+  } catch (e) { console.warn('legacy audio migration failed', e); }
+}
+
+/* ========================================================================= */
+const $ = sel => document.querySelector(sel);
+/* 双 <audio> 乒乓：active 播放，standby 预载下一章。
+ * 锁屏/后台时 ended 直接播放"已就绪"的 standby，避免"异步换源 + 无手势 play"被系统拦截。 */
+const audioA = $('#audio');
+const audioB = document.createElement('audio');
+audioB.preload = 'auto';
+document.body.appendChild(audioB);  // 挂到 DOM，后台播放更稳
+let audio = audioA;      // 当前播放的元素
+let other = audioB;      // 预载用的元素
+const fmtTime = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const fmtSize = n => n > 1e9 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1e3) + ' KB';
+const fmtSpeed = s => (Number.isInteger(s) ? s.toFixed(1) : String(s)) + '×';
+let toastTimer;
+function toast(msg, ms = 2500) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+}
+async function fetchText(url) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.text();
+}
+
+/* ---------- catalog ---------- */
+function parseCatalog(text, baseUrl) {
+  const meta = {}, files = {};
+  for (let raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const m = line.match(/^([A-Za-z_]+)\s*:\s*(.*)$/);
+    if (m && !/\.(mp3|lrc)\b/i.test(m[1])) { meta[m[1].toLowerCase()] = m[2].trim(); continue; }
+    const parts = line.split(/\s+/);
+    const name = parts[0];
+    const url = parts.length > 1 ? parts.slice(1).join(' ') : new URL(name, baseUrl).href;
+    const mm = name.match(/^(.+)\.(mp3|lrc)$/i);
+    if (!mm) continue;
+    const stem = mm[1], ext = mm[2].toLowerCase();
+    (files[stem] ||= { stem, title: stemToTitle(stem), mp3: null, lrc: null })[ext] = url;
+  }
+  const chapters = Object.values(files).filter(c => c.mp3).sort((a, b) => a.stem.localeCompare(b.stem, 'en', { numeric: true }));
+  return { title: meta.title || '未命名', author: meta.author || '', chapters };
+}
+function stemToTitle(stem) {
+  return stem.replace(/^(\d+[_\-.])+/, '').replace(/_/g, ' ').trim() || stem;
+}
+function stemNum(stem) {
+  const m = stem.match(/^(\d+)[_\-.](\d+)/);
+  return m ? `${parseInt(m[1])}.${m[2]}` : '';
+}
+
+/* =========================================================================
+ *  Player state
+ * ========================================================================= */
+const MODES = [
+  { id: 'seq',    label: '顺序连播', icon: '⇶' },
+  { id: 'repeat', label: '单曲循环', icon: '🔂' },
+  { id: 'single', label: '播完停止', icon: '①' },
+];
+const SPEEDS = [0.8, 1.0, 1.25, 1.5, 1.75, 2.0];
+const P = {
+  book: null,        // book record currently loaded in the player
+  idx: -1,           // chapter index
+  mode: localStorage.getItem('ab.mode') || 'seq',
+  speed: parseFloat(localStorage.getItem('ab.speed') || '1'),
+  lines: [], cur: -1,
+  userScrolling: false, scrollTimer: null,
+  saveTimer: 0,
+};
+function chapterOf() { return P.book && P.book.chapters[P.idx]; }
+function keyOf(book, ch) { return `${book.id}/${ch.stem}`; }
+
+/* 把某章装载到指定 <audio> 元素。返回是否成功装载。 */
+async function fillElement(el, book, ch, { startAt = 0 } = {}) {
+  const key = keyOf(book, ch);
+  if (el._url) { URL.revokeObjectURL(el._url); el._url = null; }
+  el._key = key; el._stream = false;
+  const blob = await AUDIO.get(key);
+  if (blob) {
+    el._url = URL.createObjectURL(blob);
+    el.src = el._url;
+  } else if (navigator.onLine === false) {
+    el.removeAttribute('src'); el._key = null;
+    return false;
+  } else {
+    el.src = ch.mp3; el._stream = true;
+  }
+  el.preload = 'auto';
+  el.playbackRate = P.speed;
+  if (startAt > 0) {
+    const apply = () => { try { el.currentTime = startAt; } catch (_) {} };
+    if (el.readyState >= 1) apply();
+    else el.addEventListener('loadedmetadata', apply, { once: true });
+  }
+  try { el.load(); } catch (_) {}
+  return true;
+}
+
+/* 预载下一章到 standby 元素，让锁屏 ended 时可以直接播放已就绪元素。 */
+function preloadNext() {
+  if (!P.book || P.mode !== 'seq') return;
+  const ni = P.idx + 1;
+  if (ni >= P.book.chapters.length) return;
+  const ch = P.book.chapters[ni];
+  if (other._key === keyOf(P.book, ch) && other.src) return; // 已就绪
+  fillElement(other, P.book, ch).catch(() => {});
+}
+
+async function loadChapter(book, idx, { startAt = 0, autoplay = true } = {}) {
+  const ch = book.chapters[idx]; if (!ch) return;
+  P.book = book; P.idx = idx;
+  // 主动切章：停掉 standby，避免残留的其它声音
+  try { if (!other.paused) other.pause(); } catch (_) {}
+  const ok = await fillElement(audio, book, ch, { startAt });
+
+  renderPlayerHeader();
+  updateMediaSession();
+  loadLyrics(book, ch);
+  if (autoplay) {
+    if (ok) audio.play().catch(e => toast('播放失败: ' + e.message));
+    else toast('离线状态，本章尚未下载');
+  }
+  saveProgress(true);
+  UI.refreshChapterHighlight();
+  preloadNext();
+}
+
+async function loadLyrics(book, ch) {
+  P.lines = []; P.cur = -1;
+  renderLyrics([{ time: 0, text: '加载歌词…' }], true);
+  if (!ch.lrc) { renderLyrics([], true); return; }
+  const key = keyOf(book, ch);
+  let text = await DB.getLrc(key);
+  if (!text) {
+    try { text = await fetchText(ch.lrc); await DB.putLrc(key, text); }
+    catch (e) { renderLyrics([{ time: 0, text: '歌词加载失败: ' + e.message }], true); return; }
+  }
+  if (chapterOf() !== ch) return; // user moved on
+  P.lines = parseLrc(text);
+  renderLyrics(P.lines);
+  syncLyrics(true);
+}
+
+function parseLrc(text) {
+  const out = []; const tagRe = /\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim(); if (!line || /^\[[a-zA-Z]+:/.test(line)) continue;
+    const times = []; let last = 0, t; tagRe.lastIndex = 0;
+    while ((t = tagRe.exec(line)) !== null) {
+      const frac = t[3] ? parseInt(t[3].padEnd(3, '0').slice(0, 3), 10) / 1000 : 0;
+      times.push(parseInt(t[1], 10) * 60 + parseInt(t[2], 10) + frac); last = tagRe.lastIndex;
+    }
+    if (!times.length) continue;
+    const body = line.slice(last).replace(/<\d{1,2}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').replace(/\s+/g, ' ').trim();
+    for (const time of times) out.push({ time, text: body });
+  }
+  return out.sort((a, b) => a.time - b.time);
+}
+function renderLyrics(lines, hint = false) {
+  const el = $('#lyrics'); el.innerHTML = '';
+  if (!lines.length) { el.innerHTML = '<p class="hint">本章没有歌词</p>'; return; }
+  lines.forEach((l, i) => {
+    const p = document.createElement('p');
+    p.textContent = l.text || '♪';
+    if (hint) p.className = 'hint';
+    else p.onclick = () => { audio.currentTime = l.time; audio.play(); };
+    el.appendChild(p);
+  });
+}
+function syncLyrics(force) {
+  if (!P.lines.length) return;
+  const t = audio.currentTime; let lo = 0, hi = P.lines.length - 1, idx = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (P.lines[mid].time <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (idx === P.cur && !force) return;
+  const ps = $('#lyrics').children;
+  if (P.cur >= 0 && ps[P.cur]) ps[P.cur].classList.remove('active');
+  P.cur = idx; if (idx < 0) return;
+  const el = ps[idx]; el.classList.add('active');
+  if (!P.userScrolling) {
+    const box = $('#lyrics');
+    box.scrollTo({ top: el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2, behavior: force ? 'auto' : 'smooth' });
+  }
+}
+$('#lyrics').addEventListener('wheel', onUserScroll, { passive: true });
+$('#lyrics').addEventListener('touchmove', onUserScroll, { passive: true });
+function onUserScroll() {
+  P.userScrolling = true; clearTimeout(P.scrollTimer);
+  P.scrollTimer = setTimeout(() => { P.userScrolling = false; syncLyrics(true); }, 3000);
+}
+
+/* ---------- transport ---------- */
+function togglePlay() {
+  if (!P.book) return;
+  if (audio.paused) audio.play().catch(e => toast(e.message));
+  else audio.pause();
+}
+function step(delta) {
+  if (!P.book) return;
+  const n = P.idx + delta;
+  if (n < 0 || n >= P.book.chapters.length) { toast(delta > 0 ? '已经是最后一章' : '已经是第一章'); return; }
+  loadChapter(P.book, n);
+}
+
+/* 在锁屏/后台里把预载好的 standby 切换成 active 并立即播放（已就绪元素，命中率高）。 */
+async function advanceToStandby() {
+  const ni = P.idx + 1;
+  if (ni >= P.book.chapters.length) return false;
+  const ch = P.book.chapters[ni];
+  // standby 就绪且确实是下一章 → 乒乓切换
+  if (other._key === keyOf(P.book, ch) && other.src && other.readyState >= 1) {
+    try { audio.pause(); } catch (_) {}
+    const old = audio;
+    audio = other; other = old;
+    P.idx = ni;
+    audio.playbackRate = P.speed;
+    renderPlayerHeader(); updateMediaSession();
+    // 歌词在后台尽量也更新（失败不影响播放）
+    loadLyrics(P.book, ch);
+    audio.play().catch(() => {
+      // 极少数情况仍被拦，退回常规加载
+      loadChapter(P.book, ni);
+    });
+    saveProgress(true);
+    UI.refreshChapterHighlight();
+    preloadNext();
+    return true;
+  }
+  // standby 未就绪：常规加载（后台可能被拦，但有预载失败的兜底）
+  loadChapter(P.book, ni);
+  return true;
+}
+
+function onEnded() {
+  if (P.mode === 'repeat') { try { audio.currentTime = 0; audio.play(); } catch (_) {} return; }
+  if (P.mode === 'single') { saveProgress(true); return; }
+  if (P.idx + 1 < P.book.chapters.length) advanceToStandby();
+  else { toast('全书播放完毕'); saveProgress(true); }
+}
+
+/* 给两个元素都挂事件；只有 active 元素的事件才驱动 UI/进度。 */
+function bindAudio(el) {
+  el.addEventListener('ended', () => { if (el === audio) onEnded(); });
+  el.addEventListener('timeupdate', () => {
+    if (el !== audio) return;
+    syncLyrics(false); renderSeek();
+    const now = Date.now(); if (now - P.saveTimer > 5000) saveProgress();
+    // 临近本章结束提前再确认预载
+    if (el.duration && el.duration - el.currentTime < 15) preloadNext();
+  });
+  el.addEventListener('seeked', () => { if (el === audio) { syncLyrics(true); updatePositionState(); } });
+  el.addEventListener('loadedmetadata', () => { if (el === audio) renderSeek(); });
+  el.addEventListener('play', () => { if (el === audio) renderPlayState(); });
+  el.addEventListener('pause', () => { if (el === audio) { renderPlayState(); saveProgress(true); } });
+  el.addEventListener('error', () => { if (el === audio && el.error && el.src) toast('音频加载失败 (code ' + el.error.code + ')'); });
+  el.addEventListener('ratechange', () => { if (el === audio) $('#speed-btn').textContent = fmtSpeed(el.playbackRate); });
+}
+bindAudio(audioA); bindAudio(audioB);
+
+async function saveProgress(force) {
+  if (!P.book) return;
+  P.saveTimer = Date.now();
+  const ch = chapterOf(); if (!ch) return;
+  const fresh = await DB.getBook(P.book.id); if (!fresh) return;
+  fresh.lastStem = ch.stem; fresh.lastTime = audio.currentTime || 0; fresh.lastAt = Date.now();
+  P.book.lastStem = fresh.lastStem; P.book.lastTime = fresh.lastTime;
+  await DB.putBook(fresh);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveProgress(true); });
+window.addEventListener('pagehide', () => saveProgress(true));
+
+/* ---------- Media Session (lock screen / headset) ---------- */
+function updateMediaSession() {
+  if (!('mediaSession' in navigator)) return;
+  const ch = chapterOf(); if (!ch) return;
+  navigator.mediaSession.metadata = new MediaMetadata({ title: ch.title, artist: P.book.author || '', album: P.book.title });
+  const ms = navigator.mediaSession;
+  const set = (a, fn) => { try { ms.setActionHandler(a, fn); } catch (_) {} };
+  set('play', () => audio.play()); set('pause', () => audio.pause());
+  set('previoustrack', () => step(-1)); set('nexttrack', () => step(1));
+  set('seekbackward', d => audio.currentTime = Math.max(0, audio.currentTime - (d.seekOffset || 10)));
+  set('seekforward', d => audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + (d.seekOffset || 10)));
+  set('seekto', d => { if (d.fastSeek && 'fastSeek' in audio) audio.fastSeek(d.seekTime); else audio.currentTime = d.seekTime; });
+}
+function updatePositionState() {
+  if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState) return;
+  if (!isFinite(audio.duration)) return;
+  try { navigator.mediaSession.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) }); } catch (_) {}
+}
+setInterval(() => { if (!audio.paused) updatePositionState(); }, 3000);
+
+/* ---------- player UI ---------- */
+function renderPlayerHeader() {
+  const ch = chapterOf(); if (!ch) return;
+  $('#player-title').textContent = ch.title;
+  $('#mini-title').textContent = ch.title;
+  $('#mini-sub').textContent = `${P.book.title} · ${stemNum(ch.stem)}`;
+  renderMode(); renderPlayState();
+}
+function renderSeek() {
+  const d = audio.duration || 0, c = audio.currentTime || 0;
+  if (!seekDragging) $('#seek').value = d ? Math.round(c / d * 1000) : 0;
+  $('#t-cur').textContent = fmtTime(c); $('#t-dur').textContent = fmtTime(d);
+}
+function renderPlayState() {
+  const icon = audio.paused ? '▶' : '⏸';
+  $('#play-btn').textContent = icon; $('#mini-play').textContent = icon;
+  if ('mediaSession' in navigator) navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+}
+function renderMode() {
+  const m = MODES.find(x => x.id === P.mode) || MODES[0];
+  $('#mode-btn').innerHTML = `<div style="font-size:18px">${m.icon}</div>${m.label}`;
+  $('#mode-btn').classList.toggle('on', m.id !== 'seq');
+}
+let seekDragging = false;
+$('#seek').addEventListener('input', () => { seekDragging = true; $('#t-cur').textContent = fmtTime($('#seek').value / 1000 * (audio.duration || 0)); });
+$('#seek').addEventListener('change', () => { seekDragging = false; if (audio.duration) audio.currentTime = $('#seek').value / 1000 * audio.duration; });
+$('#play-btn').onclick = togglePlay; $('#mini-play').onclick = e => { e.stopPropagation(); togglePlay(); };
+$('#prev-btn').onclick = () => step(-1);
+$('#next-btn').onclick = () => step(1); $('#mini-next').onclick = e => { e.stopPropagation(); step(1); };
+$('#mode-btn').onclick = () => {
+  const i = MODES.findIndex(x => x.id === P.mode); P.mode = MODES[(i + 1) % MODES.length].id;
+  localStorage.setItem('ab.mode', P.mode); renderMode(); toast(MODES.find(x => x.id === P.mode).label);
+};
+$('#speed-btn').onclick = () => {
+  const i = SPEEDS.indexOf(P.speed); P.speed = SPEEDS[(i + 1) % SPEEDS.length];
+  audio.playbackRate = P.speed; other.playbackRate = P.speed;
+  localStorage.setItem('ab.speed', String(P.speed));
+  $('#speed-btn').textContent = fmtSpeed(P.speed);
+};
+$('#mini').onclick = () => { if (P.book) nav(`#/play/${P.book.id}`); };
+$('#player-back').onclick = () => nav(P.book ? `#/book/${P.book.id}` : '#/');
+$('#player-shelf').onclick = () => nav('#/');
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+  else if (e.code === 'ArrowLeft') audio.currentTime -= 5;
+  else if (e.code === 'ArrowRight') audio.currentTime += 5;
+});
+
+/* =========================================================================
+ *  Downloads
+ * ========================================================================= */
+const DL = {
+  active: new Map(),    // bookId -> {total, done, failed, cancel}
+  busyKeys: new Set(),  // keys currently downloading
+  async fetchBlob(url, retries = 3) {
+    for (let a = 1; ; a++) {
+      try {
+        const r = await fetch(url, { cache: 'no-store' });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const b = await r.blob();
+        if (!b.size) throw new Error('empty');
+        return b.type.startsWith('audio') ? b : new Blob([b], { type: 'audio/mpeg' });
+      } catch (e) { if (a >= retries) throw e; await new Promise(r => setTimeout(r, 1500 * a)); }
+    }
+  },
+  async one(book, ch) {
+    const key = keyOf(book, ch);
+    if (this.busyKeys.has(key)) return;
+    this.busyKeys.add(key); UI.refreshChapterStatus(book, ch);
+    try {
+      if (ch.lrc && !(await DB.getLrc(key))) { try { await DB.putLrc(key, await fetchText(ch.lrc)); } catch (_) {} }
+      if (!(await AUDIO.has(key))) await AUDIO.put(key, await this.fetchBlob(ch.mp3));
+      return true;
+    } finally { this.busyKeys.delete(key); UI.refreshChapterStatus(book, ch); }
+  },
+  async all(book) {
+    if (this.active.has(book.id)) { toast('正在下载中'); return; }
+    const have = new Set(await AUDIO.keysOfBook(book.id));
+    const todo = book.chapters.filter(ch => !have.has(keyOf(book, ch)));
+    if (!todo.length) { toast('全部章节已下载'); return; }
+    const st = { total: todo.length, done: 0, failed: 0, cancel: false };
+    this.active.set(book.id, st); UI.refreshDownloadBar(book);
+    const queue = todo.slice();
+    const worker = async () => {
+      while (queue.length && !st.cancel) {
+        const ch = queue.shift();
+        try { await this.one(book, ch); st.done++; } catch (e) { st.failed++; console.warn('download failed', ch.stem, e); }
+        UI.refreshDownloadBar(book);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    this.active.delete(book.id); UI.refreshDownloadBar(book); UI.refreshBookMeta(book);
+    toast(st.cancel ? '已取消下载' : st.failed ? `下载完成，${st.failed} 章失败，可重试` : '整本下载完成');
+    if (location.hash === '#/') UI.shelf();
+  },
+};
+
+/* =========================================================================
+ *  Views / routing
+ * ========================================================================= */
+const UI = {
+  currentBook: null,  // book shown in #v-book
+  show(id) {
+    for (const v of document.querySelectorAll('.view')) v.classList.toggle('hidden', v.id !== id);
+    $('#mini').classList.toggle('hidden', id === 'v-player' || !P.book);
+  },
+
+  async shelf() {
+    this.show('v-shelf');
+    const books = (await DB.getBooks()).sort((a, b) => (b.lastAt || b.addedAt) - (a.lastAt || a.addedAt));
+    const list = $('#shelf-list'); list.innerHTML = '';
+    if (!books.length) { list.innerHTML = '<div class="empty">书架是空的<br>在上方粘贴目录 URL 添加一本书</div>'; }
+    for (const b of books) {
+      const keys = await AUDIO.keysOfBook(b.id);
+      const last = b.lastStem ? b.chapters.findIndex(c => c.stem === b.lastStem) : -1;
+      const el = document.createElement('div'); el.className = 'card';
+      el.innerHTML = `<div class="cover">📖</div><div class="info"><div class="title"></div><div class="sub"></div></div><div class="chev">›</div>`;
+      el.querySelector('.title').textContent = b.title;
+      el.querySelector('.sub').textContent = `${b.author ? b.author + ' · ' : ''}${b.chapters.length} 章 · 已下载 ${keys.length}` + (last >= 0 ? ` · 听到 ${stemNum(b.chapters[last].stem)}` : '');
+      el.onclick = () => nav(`#/book/${b.id}`);
+      list.appendChild(el);
+    }
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      $('#storage-info').textContent = `已用 ${fmtSize(e.usage || 0)}`;
+    }
+  },
+
+  async book(id) {
+    const b = await DB.getBook(id);
+    if (!b) { nav('#/'); return; }
+    this.currentBook = b; this.show('v-book');
+    $('#book-title').textContent = b.title;
+    this.refreshBookMeta(b);
+    this.refreshDownloadBar(b);
+    const have = new Set(await AUDIO.keysOfBook(b.id));
+    const list = $('#chapter-list'); list.innerHTML = '';
+    b.chapters.forEach((ch, i) => {
+      const el = document.createElement('div'); el.className = 'chapter'; el.dataset.stem = ch.stem;
+      el.innerHTML = `<span class="num"></span><span class="name"></span><button class="status"></button>`;
+      el.querySelector('.num').textContent = stemNum(ch.stem);
+      el.querySelector('.name').textContent = ch.title;
+      el.onclick = () => this.playChapter(b, i);
+      const st = el.querySelector('.status');
+      st.onclick = async e => {
+        e.stopPropagation();
+        const key = keyOf(b, ch);
+        if (DL.busyKeys.has(key)) return;
+        if (await AUDIO.has(key)) {
+          if (confirm(`删除「${ch.title}」的下载？`)) { await AUDIO.delete(key); this.refreshChapterStatus(b, ch); this.refreshBookMeta(b); }
+        } else {
+          try { await DL.one(b, ch); this.refreshBookMeta(b); } catch (err) { toast('下载失败: ' + err.message); }
+        }
+      };
+      list.appendChild(el);
+      this.paintStatus(st, have.has(keyOf(b, ch)), DL.busyKeys.has(keyOf(b, ch)));
+    });
+    this.refreshChapterHighlight();
+  },
+  paintStatus(el, done, busy) {
+    el.className = 'status' + (done ? ' done' : busy ? ' busy' : '');
+    el.textContent = busy ? '…' : done ? '✓' : '⬇';
+    el.title = done ? '已下载，点击删除' : '点击下载本章';
+  },
+  async refreshChapterStatus(book, ch) {
+    if (!this.currentBook || this.currentBook.id !== book.id) return;
+    const el = $(`#chapter-list .chapter[data-stem="${CSS.escape(ch.stem)}"] .status`); if (!el) return;
+    const key = keyOf(book, ch);
+    this.paintStatus(el, await AUDIO.has(key), DL.busyKeys.has(key));
+  },
+  refreshChapterHighlight() {
+    if (!this.currentBook) return;
+    const cur = (P.book && P.book.id === this.currentBook.id) ? P.book.chapters[P.idx] : null;
+    for (const el of document.querySelectorAll('#chapter-list .chapter')) el.classList.toggle('current', !!cur && el.dataset.stem === cur.stem);
+  },
+  async refreshBookMeta(b) {
+    if (!this.currentBook || this.currentBook.id !== b.id) return;
+    const fresh = await DB.getBook(b.id) || b; this.currentBook = fresh;
+    const keys = await AUDIO.keysOfBook(b.id);
+    const last = fresh.lastStem ? fresh.chapters.findIndex(c => c.stem === fresh.lastStem) : -1;
+    $('#book-meta').textContent = `${fresh.author ? fresh.author + ' · ' : ''}${fresh.chapters.length} 章 · 已下载 ${keys.length}/${fresh.chapters.length}`;
+    $('#resume-btn').textContent = last >= 0 ? `继续 ${stemNum(fresh.chapters[last].stem)} ${fmtTime(fresh.lastTime)}` : '从头播放';
+  },
+  refreshDownloadBar(b) {
+    if (!this.currentBook || this.currentBook.id !== b.id) return;
+    const st = DL.active.get(b.id);
+    $('#dl-progress').classList.toggle('hidden', !st);
+    if (st) {
+      $('#dl-progress > div').style.width = Math.round((st.done + st.failed) / st.total * 100) + '%';
+      $('#dl-status').textContent = `下载中 ${st.done + st.failed}/${st.total}` + (st.failed ? `（${st.failed} 失败）` : '');
+      $('#dl-all-btn').textContent = '取消下载';
+    } else { $('#dl-status').textContent = ''; $('#dl-all-btn').textContent = '下载整本'; }
+  },
+  async playChapter(b, i) {
+    const ch = b.chapters[i];
+    const resume = (b.lastStem === ch.stem && b.lastTime > 3) ? b.lastTime : 0;
+    nav(`#/play/${b.id}`);
+    await loadChapter(b, i, { startAt: resume });
+  },
+
+  async player(id) {
+    if (!P.book || P.book.id !== id) {
+      // entered via URL / refresh: load last position without autoplay
+      const b = await DB.getBook(id); if (!b) { nav('#/'); return; }
+      const i = Math.max(0, b.chapters.findIndex(c => c.stem === b.lastStem));
+      await loadChapter(b, i, { startAt: b.lastTime || 0, autoplay: false });
+    }
+    this.show('v-player');
+    renderPlayerHeader(); renderSeek();
+    requestAnimationFrame(() => syncLyrics(true));
+  },
+};
+
+function nav(hash) { if (location.hash === hash) return route(); location.hash = hash; }
+async function route() {
+  const h = location.hash || '#/';
+  let m;
+  if ((m = h.match(/^#\/book\/(\d+)$/))) return UI.book(+m[1]);
+  if ((m = h.match(/^#\/play\/(\d+)$/))) return UI.player(+m[1]);
+  return UI.shelf();
+}
+window.addEventListener('hashchange', () => { saveProgress(true); route(); });
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => nav(b.dataset.go));
+
+/* ---------- shelf actions ---------- */
+$('#add-btn').onclick = async () => {
+  const url = $('#cat-url').value.trim(); if (!url) return;
+  const btn = $('#add-btn'); btn.disabled = true; btn.textContent = '…';
+  try {
+    if (await DB.getBookByUrl(url)) throw new Error('这本书已在书架上');
+    const cat = parseCatalog(await fetchText(url), url);
+    if (!cat.chapters.length) throw new Error('目录里没有找到 mp3');
+    const id = await DB.putBook({ url, title: cat.title, author: cat.author, chapters: cat.chapters, addedAt: Date.now(), lastStem: null, lastTime: 0 });
+    $('#cat-url').value = '';
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    toast(`已添加《${cat.title}》，${cat.chapters.length} 章`);
+    nav(`#/book/${id}`);
+  } catch (e) { toast('添加失败: ' + e.message, 4000); }
+  finally { btn.disabled = false; btn.textContent = '添加'; }
+};
+$('#cat-url').addEventListener('keydown', e => { if (e.key === 'Enter') $('#add-btn').click(); });
+
+/* ---------- book actions ---------- */
+$('#resume-btn').onclick = () => {
+  const b = UI.currentBook; if (!b) return;
+  const i = Math.max(0, b.chapters.findIndex(c => c.stem === b.lastStem));
+  UI.playChapter(b, i);
+};
+$('#dl-all-btn').onclick = () => {
+  const b = UI.currentBook; if (!b) return;
+  const st = DL.active.get(b.id);
+  if (st) { st.cancel = true; return; }
+  DL.all(b);
+};
+$('#del-dl-btn').onclick = async () => {
+  const b = UI.currentBook; if (!b) return;
+  if (!confirm(`删除《${b.title}》的全部已下载音频？（保留书和进度）`)) return;
+  await AUDIO.deleteOfBook(b.id); UI.book(b.id); toast('已删除下载');
+};
+$('#del-book-btn').onclick = async () => {
+  const b = UI.currentBook; if (!b) return;
+  if (!confirm(`从书架移除《${b.title}》并删除其全部下载？`)) return;
+  if (P.book && P.book.id === b.id) {
+    for (const el of [audioA, audioB]) {
+      try { el.pause(); } catch (_) {}
+      el.removeAttribute('src');
+      if (el._url) { URL.revokeObjectURL(el._url); el._url = null; }
+      el._key = null;
+      try { el.load(); } catch (_) {}
+    }
+    audio = audioA; other = audioB;
+    P.book = null; P.idx = -1;
+  }
+  await DB.deleteBook(b.id); nav('#/');
+};
+$('#refresh-btn').onclick = async () => {
+  const b = UI.currentBook; if (!b) return;
+  try {
+    const cat = parseCatalog(await fetchText(b.url), b.url);
+    if (!cat.chapters.length) throw new Error('目录里没有找到 mp3');
+    const fresh = await DB.getBook(b.id);
+    const before = fresh.chapters.length;
+    fresh.title = cat.title; fresh.author = cat.author; fresh.chapters = cat.chapters;
+    await DB.putBook(fresh);
+    if (P.book && P.book.id === b.id) { const stem = chapterOf()?.stem; P.book = fresh; P.idx = Math.max(0, fresh.chapters.findIndex(c => c.stem === stem)); }
+    toast(`目录已更新：${before} → ${cat.chapters.length} 章`); UI.book(b.id);
+  } catch (e) { toast('更新失败: ' + e.message, 4000); }
+};
+
+/* ---------- viewport fitting ---------- */
+function fitViewport() {
+  const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+  if (h) document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px');
+}
+if (window.visualViewport) { visualViewport.addEventListener('resize', fitViewport); visualViewport.addEventListener('scroll', fitViewport); }
+window.addEventListener('resize', fitViewport);
+window.addEventListener('orientationchange', () => setTimeout(fitViewport, 300));
+fitViewport();
+const PADS = [0, 48, 72, 96];
+function applyPad() {
+  const v = parseInt(localStorage.getItem('ab.pad') || '0', 10);
+  document.documentElement.style.setProperty('--pad-b', v + 'px');
+  $('#pad-btn').textContent = v ? `留白 ${v}` : '底部留白';
+}
+$('#pad-btn').onclick = () => {
+  const v = parseInt(localStorage.getItem('ab.pad') || '0', 10);
+  const n = PADS[(PADS.indexOf(v) + 1) % PADS.length];
+  localStorage.setItem('ab.pad', String(n)); applyPad();
+  toast(n ? `底部留白 ${n}px（播放条上移）` : '底部留白已关闭');
+};
+applyPad();
+
+/* ---------- boot ---------- */
+if (/[?&]Signature=/.test(location.search) && /[?&]Expires=\d+/.test(location.search)) $('#signed-warn').classList.remove('hidden');
+renderMode();
+audioA.playbackRate = P.speed; audioB.playbackRate = P.speed;
+$('#speed-btn').textContent = fmtSpeed(P.speed);
+if (!AUDIO.available) toast('当前环境不支持离线存储（需要 https 或 localhost 打开）', 6000);
+
+// 注册 Service Worker（离线打开应用外壳）
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch((e) => console.warn('SW 注册失败', e));
+  });
+}
+
+(AUDIO.available ? migrateLegacyAudio() : Promise.resolve()).then(route);
+</script>
+</body>
+</html>
