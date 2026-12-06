@@ -2,7 +2,7 @@
  * 目标：离线可打开应用外壳；有网时自动更新；不干扰音频下载缓存(由页面自己用 Cache API 管理)。
  * 更新应用版本时，改 CACHE_VERSION 即可让手机重新缓存外壳。
  */
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const SHELL_CACHE = 'ab-shell-' + CACHE_VERSION;
 
 const SHELL_ASSETS = [
